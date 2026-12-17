@@ -1,33 +1,52 @@
 @import "tailwindcss";
 
+/*
+ * CodeSentry visual language: a quiet tool, not a marketing page.
+ * Neutral warm paper, ink text, hairline rules. Colour is reserved for
+ * things that carry meaning (severity, gate result, links).
+ */
 @theme {
-  --color-ink: #101828;
-  --color-ink-soft: #344054;
-  --color-muted: #667085;
-  --color-faint: #98a2b3;
-  --color-line: #e4e7ec;
-  --color-line-strong: #d0d5dd;
-  --color-primary: #182230;
-  --color-link: #175cd3;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --color-paper: #f6f5f1;
+  --color-ink: #1c1b18;
+  --color-ink-soft: #3d3b35;
+  --color-muted: #6b6860;
+  --color-faint: #9a978e;
+  --color-line: #e5e3dc;
+  --color-line-strong: #d6d3ca;
+  --color-wash: #f1efe9;
+  --color-link: #2459a8;
 }
 
 html { color-scheme: light; }
-body { background: #f2f3f5; color: #101828; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
-::selection { background: #d0d5dd; }
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss02";
+}
+::selection { background: #f3e2a9; color: var(--color-ink); }
 
-/* Logo wordmark — plain dark text now, no gradient. The class stays so
-   existing markup keeps working. */
-.grad-text { background: none; -webkit-background-clip: initial; background-clip: initial; color: inherit; }
+/* Card surface: hairline border, no glow. */
+.surface { background: #fff; border: 1px solid var(--color-line); }
 
-code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+code, pre, kbd, .font-mono { font-family: var(--font-mono); }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Small uppercase label used for metric captions and table headers. */
+.eyebrow { font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-muted); }
+
 .scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
-.scrollbar-thin::-webkit-scrollbar-thumb { background: #d0d5dd; border-radius: 4px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: var(--color-line-strong); border-radius: 4px; }
 
-/* Restrained focus ring used by every interactive element. */
-:focus-visible { outline: 2px solid #175cd3; outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 
-/* Small, fast transitions only — no motion for its own sake. */
-button, a, input, select, textarea { transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease; }
+button, a, input, select, textarea { transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
