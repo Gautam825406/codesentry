@@ -1,83 +1,116 @@
-import { useEffect } from "react";
-import { Badge, Btn, Card, SeverityBadge, Stat } from "../components/ui";
-import { HONEST_LINE, PublicShell } from "../components/layout";
+import { useEffect, type ReactNode } from "react";
+import { Btn, SeverityBadge } from "../components/ui";
+import { PublicShell } from "../components/layout";
 
-const FEATURES: { title: string; body: string }[] = [
+const STEPS: { title: string; body: string }[] = [
   {
-    title: "AST indexing & call graph",
-    body: "Every repository is indexed by structure — tree-sitter symbols plus a call graph — so review retrieves the code that actually matters, not just the diff.",
+    title: "Index the repository",
+    body: "tree-sitter parses Python, JavaScript and TypeScript into symbols and a call graph. Re-indexing only touches files whose hash changed.",
   },
   {
-    title: "3-agent review",
-    body: "Three LangGraph agents review each pull request: planning what to retrieve, reviewing with evidence, and validating the suggested patch.",
+    title: "A pull request opens",
+    body: "The webhook delivers the diff. Retrieval walks outward from each changed symbol to its callers, callees and tests, inside a token budget.",
   },
   {
-    title: "Cited findings, CWE & OWASP",
-    body: "Findings cite the exact file, lines, and evidence. Severities map to CWE and OWASP references, so a finding is checkable, not a black-box verdict.",
+    title: "Review with evidence",
+    body: "Security, logic and style agents propose findings. Anything without a verified file, line and quoted evidence is dropped.",
   },
   {
-    title: "Validated patches",
-    body: "Every suggested patch is validated before it is shown. If a patch does not apply cleanly, it is not presented as a fix.",
-  },
-  {
-    title: "CI merge gate",
-    body: "High-severity findings block the CI check until they are fixed or dismissed by an authorised reviewer. Humans decide — nothing auto-merges.",
-  },
-  {
-    title: "Feedback → fine-tuning",
-    body: "Reviewer feedback (accept, fixed, wrong, not worth fixing) is recorded and feeds fine-tuning data, so the reviewer gets sharper over time.",
+    title: "Gate the merge",
+    body: "Critical and high findings fail the check run until someone fixes them or an authorised reviewer dismisses them, on the record.",
   },
 ];
 
-const STEPS: { n: string; title: string; body: string }[] = [
-  {
-    n: "1",
-    title: "Index the repository",
-    body: "Connect a repo and CodeSentry parses it into symbols and a call graph — functions, callers, and the paths between them.",
-  },
-  {
-    n: "2",
-    title: "Open a pull request",
-    body: "A GitHub webhook delivers the PR diff. The planner agent retrieves the relevant symbols and call-graph context around the change.",
-  },
-  {
-    n: "3",
-    title: "Agents review with evidence",
-    body: "Three agents review the change, keep only confidence-filtered findings, and attach the evidence, CWE mapping, and a validated patch to each one.",
-  },
-  {
-    n: "4",
-    title: "Gate the merge",
-    body: "The CI check passes or fails on the findings. High-severity findings block the merge until fixed or dismissed by an authorised reviewer.",
-  },
+const CHECKS: { title: string; body: string }[] = [
+  { title: "Cross-file data flow", body: "Follows a changed function into the code it calls, so a sink in another file still counts." },
+  { title: "CWE and OWASP mapping", body: "Security findings carry a valid CWE id. Findings without one are not posted." },
+  { title: "Patches that parse", body: "Suggested fixes are applied and compiled before you see them. A patch that breaks the file is withheld." },
+  { title: "Secrets and dependencies", body: "Secret scanning shows masked values only. Dependency checks query OSV, and say so when it is unreachable." },
+  { title: "Confidence and duplicates", body: "Low-confidence and duplicate findings are suppressed, and the reason is logged so you can audit it." },
+  { title: "Feedback that sticks", body: "Accept, fixed, wrong, not worth it: each verdict feeds the precision numbers and an opt-in training set." },
 ];
 
 const FAQS: { q: string; a: string }[] = [
   {
-    q: "Is absence of findings proof of safety?",
-    a: "No. CodeSentry finds what its agents can evidence from the indexed code and the diff. A clean review means no findings were found — it is not a guarantee that the code is secure.",
+    q: "If it finds nothing, is my code safe?",
+    a: "No. A clean review means nothing could be evidenced from the indexed code and the diff. It is not a guarantee.",
   },
   {
-    q: "Does it auto-merge or auto-apply patches?",
-    a: "No. Patches are suggestions, validated for applicability, and a human applies them. High-severity findings block the CI gate, but merging is always a human decision.",
+    q: "Does it merge or apply patches by itself?",
+    a: "Never. Patches are suggestions in GitHub's suggestion format; a person applies them and a person merges.",
   },
   {
-    q: "Which languages are supported?",
-    a: "Python and JavaScript/TypeScript in v1. Other languages are not indexed or reviewed yet.",
+    q: "Which languages?",
+    a: "Python, JavaScript and TypeScript. Other files are skipped, and the review says how much of the diff it covered.",
   },
   {
-    q: "Do I need to connect GitHub to try it?",
-    a: "No. Run the live demo from the sign-in page — it seeds a sample shop API and reviews PR #42 with no GitHub connection. Connecting a real repository uses the GitHub App.",
+    q: "Do I need GitHub to try it?",
+    a: "No. The demo seeds a small shop API and reviews PR #42 locally, with no token and no LLM key.",
   },
   {
     q: "Is my code used for training?",
-    a: "No training on private code without explicit opt-in, which is off by default. Reviewer feedback you explicitly record can feed fine-tuning data.",
-  },
-  {
-    q: "How do I know a finding is real?",
-    a: "Every finding carries its evidence: file, lines, the retrieved call-graph context, a confidence score, and a CWE/OWASP reference. If the evidence does not support it, mark it wrong — that feedback improves future reviews.",
+    a: "Not unless you opt in, and that is off by default. Only feedback you explicitly record can enter the dataset.",
   },
 ];
+
+/* A static rendering of the demo review: the real fixture code and the real finding. */
+function ReviewPreview() {
+  const Line = ({ n, mark, children, tone }: { n: number; mark?: string; children: ReactNode; tone?: "add" }) => (
+    <div className={`flex ${tone === "add" ? "bg-[#eef6f1]" : ""}`}>
+      <span className="w-9 shrink-0 select-none pr-2 text-right text-faint">{n}</span>
+      <span className={`w-4 shrink-0 select-none ${tone === "add" ? "text-[#2f8a57]" : "text-faint"}`}>{mark ?? " "}</span>
+      <span className="whitespace-pre text-ink">{children}</span>
+    </div>
+  );
+  const kw = "text-[#8a3ffc]";
+  const str = "text-[#b5501d]";
+  return (
+    <figure className="overflow-hidden rounded-md border border-line-strong bg-white text-left shadow-[0_1px_0_rgba(28,27,24,0.04)]">
+      <div className="flex items-center justify-between gap-3 border-b border-line bg-wash px-3 py-2">
+        <span className="truncate font-mono text-[12px] text-ink-soft">app/orders.py</span>
+        <span className="font-mono text-[11px] text-muted">PR #42 · demo/shop-api</span>
+      </div>
+      <div className="overflow-x-auto py-2 font-mono text-[12.5px] leading-[1.7]">
+        <Line n={1}><span className={kw}>from</span> app.db <span className={kw}>import</span> run_query</Line>
+        <Line n={2}>{""}</Line>
+        <Line n={3}>{""}</Line>
+        <Line n={4} mark="+" tone="add"><span className={kw}>def</span> get_order(order_id):</Line>
+        <Line n={5} mark="+" tone="add">    sql = <span className={str}>f"SELECT * FROM orders WHERE id = '{"{"}order_id{"}"}'"</span></Line>
+        <Line n={6} mark="+" tone="add">    <span className={kw}>return</span> run_query(sql)</Line>
+      </div>
+      <div className="mx-3 mb-3 rounded-[5px] border border-line bg-[#fcfbf9] p-3.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <SeverityBadge severity="high" />
+          <span className="font-mono text-[11px] text-muted">CWE-89 · conf 0.94</span>
+        </div>
+        <p className="mt-1.5 text-[13px] font-medium text-ink">SQL injection: <code className="text-[12px]">order_id</code> is interpolated into a query</p>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+          The string reaches <code className="text-[12px]">cursor.execute</code> in{" "}
+          <code className="text-[12px]">app/db.py:13</code> via <code className="text-[12px]">run_query</code>.
+          That file isn't in this diff. It was found through the call graph.
+        </p>
+        <div className="mt-2.5 overflow-x-auto rounded-[4px] border border-line bg-white py-1 font-mono text-[12px] leading-[1.7]">
+          <div className="flex bg-[#fbefed]"><span className="w-6 shrink-0 select-none text-center text-[#b42318]">-</span><span className="whitespace-pre">    sql = f"SELECT … WHERE id = '{"{"}order_id{"}"}'"</span></div>
+          <div className="flex bg-[#eef6f1]"><span className="w-6 shrink-0 select-none text-center text-[#2f8a57]">+</span><span className="whitespace-pre">    sql = "SELECT * FROM orders WHERE id = ?"</span></div>
+          <div className="flex bg-[#eef6f1]"><span className="w-6 shrink-0 select-none text-center text-[#2f8a57]">+</span><span className="whitespace-pre">    <span>return</span> run_query(sql, (order_id,))</span></div>
+        </div>
+      </div>
+      <figcaption className="flex items-center justify-between gap-3 border-t border-line px-3 py-2 font-mono text-[11px]">
+        <span className="flex items-center gap-1.5 text-[#a3231a]"><span className="h-2 w-2 rounded-[2px] bg-[#b42318]" aria-hidden="true" />codesentry / gate — failing</span>
+        <span className="text-faint">merge blocked</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function SectionHead({ id, kicker, title }: { id: string; kicker: string; title: string }) {
+  return (
+    <div className="mb-8 max-w-2xl">
+      <div className="font-mono text-[12px] text-muted">{kicker}</div>
+      <h2 id={id} className="mt-1.5 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">{title}</h2>
+    </div>
+  );
+}
 
 export function Landing({ go, scrollTo, scrollNonce }: {
   go: (view: string, anchor?: string) => void;
@@ -92,169 +125,113 @@ export function Landing({ go, scrollTo, scrollNonce }: {
     const el = document.getElementById(scrollTo);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [scrollTo, scrollNonce]);
+
   return (
     <PublicShell onNavigate={(v, anchor) => go(v, anchor)}>
       {/* Hero */}
-      <section aria-labelledby="hero-heading" className="mx-auto max-w-4xl pt-10 text-center sm:pt-16">
-        <Badge tone="violet" className="mb-4">Agentic secure code review</Badge>
-        <h1 id="hero-heading" className="text-4xl font-bold leading-tight text-[#101828] sm:text-5xl">
-          Code review that <span className="grad-text">cites its evidence</span>
-        </h1>
-        <p className="mx-auto mt-4 max-w-2xl text-base text-[#667085] sm:text-lg">
-          CodeSentry indexes your code as an AST and call graph, reviews pull requests with three
-          agents, and posts only confidence-filtered findings — each with its evidence, CWE
-          mapping, and a validated patch — behind a CI merge gate.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <Btn onClick={() => go("login")}>Run the live demo</Btn>
-          <Btn variant="outline" onClick={() => go("docs")}>See how it works</Btn>
-        </div>
-        <p className="mt-3 text-xs text-[#98a2b3]">
-          No GitHub needed for the demo — it seeds a sample shop API and reviews PR #42.
-        </p>
-      </section>
-
-      {/* Product preview — real demo finding */}
-      <section aria-labelledby="preview-heading" className="mx-auto mt-14 max-w-4xl">
-        <h2 id="preview-heading" className="text-center text-xl font-bold text-[#101828]">
-          What a review actually looks like
-        </h2>
-        <Card className="mt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Badge tone="emerald">Live demo finding — PR #42</Badge>
-            <Badge tone="red">Gate: fail</Badge>
-          </div>
-          <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <SeverityBadge severity="high" />
-                <span className="font-semibold text-[#101828]">SQL injection via string-formatted query</span>
-              </div>
-              <p className="mt-2 text-sm text-[#667085]">
-                User input from <code className="text-[#344054]">app/orders.py:6</code> reaches a
-                SQL query built by string formatting. The sink is only visible through the call
-                graph — the diff alone does not show it.
-              </p>
-            </div>
-          </div>
-          <dl className="mt-4 grid gap-3 border-t border-[#e4e7ec] pt-4 text-sm sm:grid-cols-4">
-            <div><dt className="text-xs uppercase tracking-wide text-[#98a2b3]">File</dt><dd className="mt-0.5 text-[#344054]">app/orders.py:6</dd></div>
-            <div><dt className="text-xs uppercase tracking-wide text-[#98a2b3]">CWE</dt><dd className="mt-0.5 text-[#344054]">CWE-89 — SQL Injection</dd></div>
-            <div><dt className="text-xs uppercase tracking-wide text-[#98a2b3]">Confidence</dt><dd className="mt-0.5 text-[#344054]">0.94</dd></div>
-            <div><dt className="text-xs uppercase tracking-wide text-[#98a2b3]">Patch</dt><dd className="mt-0.5 text-[#344054]">Parameterised query (validated)</dd></div>
-          </dl>
-          <p className="mt-4 text-xs text-[#98a2b3]">
-            This is the real finding from the live demo review of PR #42 — not a mock-up.
+      <section aria-labelledby="hero-heading" className="grid items-center gap-10 pb-16 pt-8 sm:pt-14 lg:grid-cols-[1fr_1.1fr] lg:gap-14">
+        <div>
+          <div className="font-mono text-[12px] text-muted">pull request review for python, js &amp; ts</div>
+          <h1 id="hero-heading" className="mt-3 text-[40px] font-semibold leading-[1.08] tracking-[-0.03em] text-ink sm:text-[48px]">
+            Catch the bug the diff doesn’t show.
+          </h1>
+          <p className="mt-5 max-w-[34rem] text-[16px] leading-relaxed text-ink-soft">
+            CodeSentry reads your repository as a call graph, not a pile of text. When a pull
+            request changes a function, it follows that change into the files it touches, and
+            only comments when it can point at the exact line that proves it.
           </p>
-        </Card>
-      </section>
-
-      {/* Features */}
-      <section id="features" aria-labelledby="features-heading" className="mt-16">
-        <h2 id="features-heading" className="text-center text-2xl font-bold text-[#101828]">Built for review you can check</h2>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((f) => (
-            <Card key={f.title}>
-              <div className="font-semibold text-[#101828]">{f.title}</div>
-              <p className="mt-2 text-sm text-[#667085]">{f.body}</p>
-            </Card>
-          ))}
+          <div className="mt-7 flex flex-wrap items-center gap-2.5">
+            <Btn onClick={() => go("login")} className="h-9 px-4">Run the demo review</Btn>
+            <Btn variant="outline" onClick={() => go("docs")} className="h-9 px-4">Read the docs</Btn>
+          </div>
+          <p className="mt-3 text-[12.5px] text-muted">Runs locally. No GitHub token or LLM key needed.</p>
         </div>
+        <ReviewPreview />
       </section>
 
       {/* How it works */}
-      <section id="how" aria-labelledby="how-heading" className="mt-16">
-        <h2 id="how-heading" className="text-center text-2xl font-bold text-[#101828]">How it works</h2>
-        <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map((s) => (
-            <li key={s.n}>
-              <Card className="h-full">
-                <span aria-hidden="true" className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-[#182230] text-sm font-bold text-white">{s.n}</span>
-                <div className="mt-3 font-semibold text-[#101828]">{s.title}</div>
-                <p className="mt-1 text-sm text-[#667085]">{s.body}</p>
-              </Card>
+      <section id="how" aria-labelledby="how-heading" className="scroll-mt-20 border-t border-line py-16">
+        <SectionHead id="how-heading" kicker="how it works" title="From push to merge gate in four steps" />
+        <ol className="grid gap-px overflow-hidden rounded-md border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((s, i) => (
+            <li key={s.title} className="bg-white p-5">
+              <span className="font-mono text-[12px] text-faint">{String(i + 1).padStart(2, "0")}</span>
+              <div className="mt-3 text-[14px] font-semibold text-ink">{s.title}</div>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">{s.body}</p>
             </li>
           ))}
         </ol>
       </section>
 
-      {/* Stats / trust band — verified figures only */}
-      <section aria-labelledby="stats-heading" className="mt-16">
-        <h2 id="stats-heading" className="text-center text-2xl font-bold text-[#101828]">Measured, not claimed</h2>
-        <p className="mx-auto mt-2 max-w-2xl text-center text-sm text-[#667085]">
-          Every number below comes from a real, live index or evaluation run. {HONEST_LINE}
-        </p>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Symbols indexed" value="321" sub="codesentry repo (live)" />
-          <Stat label="Symbols indexed" value="339" sub="querypilot repo (live)" />
-          <Stat label="Eval precision / recall" value="1.00 / 1.00" sub="N=8 labelled PRs — small sample" />
-          <Stat label="Findings on demo PR #42" value="2" sub="1 HIGH (CWE-89)" />
+      {/* What it checks */}
+      <section id="features" aria-labelledby="features-heading" className="scroll-mt-20 border-t border-line py-16">
+        <div className="grid gap-10 lg:grid-cols-[1fr_2fr]">
+          <SectionHead id="features-heading" kicker="what it checks" title="Fewer comments, each one checkable" />
+          <dl className="grid gap-x-10 sm:grid-cols-2">
+            {CHECKS.map((c) => (
+              <div key={c.title} className="border-t border-line py-4">
+                <dt className="text-[14px] font-semibold text-ink">{c.title}</dt>
+                <dd className="mt-1 text-[13px] leading-relaxed text-ink-soft">{c.body}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 
-      {/* Testimonials — clearly placeholder */}
-      <section aria-labelledby="testimonials-heading" className="mt-16">
-        <h2 id="testimonials-heading" className="text-center text-2xl font-bold text-[#101828]">
-          What reviewers say <span className="text-base font-medium text-[#667085]">— placeholder</span>
-        </h2>
-        <p className="mx-auto mt-2 max-w-2xl text-center text-sm text-[#667085]">
-          Placeholder section: no reviewer quotes have been collected yet. These quotes are
-          stand-ins for layout only and are not from real people.
+      {/* Numbers */}
+      <section aria-labelledby="numbers-heading" className="border-t border-line py-16">
+        <SectionHead id="numbers-heading" kicker="evaluation" title="What we’ve measured so far" />
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line lg:grid-cols-4">
+          {[
+            { v: "1.00", l: "precision", s: "7 true positives / 7 posted" },
+            { v: "1.00", l: "recall", s: "7 found / 7 expected" },
+            { v: "24ms", l: "median review", s: "deterministic engine, local" },
+            { v: "$0", l: "cost per PR", s: "no LLM calls in this mode" },
+          ].map((m) => (
+            <div key={m.l} className="bg-white px-5 py-5">
+              <dd className="tnum font-mono text-[28px] font-medium leading-none text-ink">{m.v}</dd>
+              <dt className="mt-2 text-[13px] font-medium text-ink">{m.l}</dt>
+              <dd className="mt-0.5 text-xs text-muted">{m.s}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-4 max-w-2xl text-[13px] leading-relaxed text-muted">
+          Measured on a labelled set of 8 pull requests: seeded vulnerabilities, a clean PR, a
+          prompt-injection attempt, an oversized diff and a renamed symbol. That is a small sample;
+          it shows the pipeline works end to end, not production precision.
         </p>
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
-          <Card>
-            <p className="text-sm text-[#344054]">
-              “Placeholder quote — the call-graph evidence is what made us trust the findings
-              enough to block merges on them.”
-            </p>
-            <p className="mt-3 text-xs text-[#98a2b3]">— Placeholder reviewer, role TBD</p>
-          </Card>
-          <Card>
-            <p className="text-sm text-[#344054]">
-              “Placeholder quote — validated patches mean reviewers spend time judging the fix,
-              not checking whether it applies.”
-            </p>
-            <p className="mt-3 text-xs text-[#98a2b3]">— Placeholder reviewer, role TBD</p>
-          </Card>
-        </div>
-      </section>
-
-      {/* Free & open source */}
-      <section aria-labelledby="oss-heading" className="mt-16">
-        <Card className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 id="oss-heading" className="text-lg font-bold text-[#101828]">Free &amp; open source</h2>
-            <p className="mt-1 text-sm text-[#667085]">
-              CodeSentry is open source. Read the code, run it yourself, or contribute.
-            </p>
-          </div>
-          <a
-            href="https://github.com/Gautam825406/codesentry"
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-lg bg-[#182230] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b1526] focus:outline-none focus:ring-2 focus:ring-[#175cd3]/30"
-          >
-            View on GitHub
-          </a>
-        </Card>
       </section>
 
       {/* FAQ */}
-      <section id="faq" aria-labelledby="faq-heading" className="mx-auto mt-16 max-w-3xl">
-        <h2 id="faq-heading" className="text-center text-2xl font-bold text-[#101828]">Frequently asked questions</h2>
-        <div className="mt-6 space-y-3">
-          {FAQS.map((f) => (
-            <details key={f.q} className="rounded-lg border border-[#e4e7ec] bg-white px-5 py-4">
-              <summary className="cursor-pointer text-sm font-semibold text-[#101828] focus:outline-none focus:ring-2 focus:ring-[#175cd3]/30 rounded">
-                {f.q}
-              </summary>
-              <p className="mt-2 text-sm text-[#667085]">{f.a}</p>
-            </details>
-          ))}
+      <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-20 border-t border-line py-16">
+        <div className="grid gap-10 lg:grid-cols-[1fr_2fr]">
+          <SectionHead id="faq-heading" kicker="faq" title="Questions people ask first" />
+          <div className="border-b border-line">
+            {FAQS.map((f) => (
+              <details key={f.q} className="group border-t border-line">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-[14px] font-medium text-ink [&::-webkit-details-marker]:hidden">
+                  {f.q}
+                  <span aria-hidden="true" className="font-mono text-muted transition-transform group-open:rotate-45">+</span>
+                </summary>
+                <p className="-mt-1 pb-4 pr-8 text-[13.5px] leading-relaxed text-ink-soft">{f.a}</p>
+              </details>
+            ))}
+          </div>
         </div>
-        <div className="mt-10 text-center">
-          <Btn onClick={() => go("login")}>Run the live demo</Btn>
-          <p className="mt-3 text-xs text-[#98a2b3]">{HONEST_LINE}</p>
+      </section>
+
+      {/* Close */}
+      <section className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-md border border-line bg-white px-6 py-5">
+        <div>
+          <div className="text-[15px] font-semibold text-ink">See it on a real pull request.</div>
+          <p className="mt-0.5 text-[13px] text-muted">The demo indexes a sample shop API and reviews PR #42. It takes a few seconds.</p>
+        </div>
+        <div className="flex gap-2">
+          <a href="https://github.com/Gautam825406/codesentry" target="_blank" rel="noreferrer"
+            className="inline-flex h-9 items-center rounded-[5px] border border-line-strong bg-white px-4 text-[13px] font-medium text-ink hover:bg-wash">
+            Source on GitHub
+          </a>
+          <Btn onClick={() => go("login")} className="h-9 px-4">Run the demo review</Btn>
         </div>
       </section>
     </PublicShell>
